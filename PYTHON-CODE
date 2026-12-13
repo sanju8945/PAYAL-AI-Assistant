@@ -1,0 +1,174 @@
+import speech_recognition as sr
+import ollama
+import asyncio
+import edge_tts
+import subprocess
+import os
+
+# ==============================
+# PAYAL AI ASSISTANT
+# ==============================
+
+ASSISTANT_NAME = "PAYAL"
+VOICE = "hi-IN-SwaraNeural"
+MODEL = "llama3.2:1b"
+
+recognizer = sr.Recognizer()
+recognizer.energy_threshold = 300
+recognizer.dynamic_energy_threshold = False
+
+
+# ==============================
+# TEXT TO SPEECH
+# ==============================
+
+async def generate_voice(text):
+    communicate = edge_tts.Communicate(
+        text,
+        VOICE,
+        rate="-5%",
+        volume="+0%"
+    )
+
+    await communicate.save("payal_voice.mp3")
+
+
+def speak(text):
+    print(f"\n{ASSISTANT_NAME}: {text}")
+
+    asyncio.run(generate_voice(text))
+
+    # MP3 playback using available Linux player
+    player = None
+
+    for command in ["mpg123", "mpv", "ffplay"]:
+        if subprocess.run(
+            ["which", command],
+            capture_output=True
+        ).returncode == 0:
+            player = command
+            break
+
+    if player == "mpg123":
+        subprocess.run(
+            ["mpg123", "-q", "payal_voice.mp3"]
+        )
+    elif player == "mpv":
+        subprocess.run(
+            ["mpv", "--no-video", "payal_voice.mp3"]
+        )
+    elif player == "ffplay":
+        subprocess.run(
+            ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet",
+             "payal_voice.mp3"]
+        )
+    else:
+        print("Audio player not found. Install mpg123 or mpv.")
+
+
+# ==============================
+# VOICE INPUT
+# ==============================
+
+def listen():
+
+    try:
+        with sr.Microphone(device_index=3) as source:
+
+            print("\nListening...")
+
+            audio = recognizer.listen(
+                source,
+                timeout=5,
+                phrase_time_limit=15
+            )
+
+        print("Understanding your voice...")
+
+        query = recognizer.recognize_google(
+            audio,
+            language="en-IN"
+        )
+
+        print("SANJAY:", query)
+
+        return query
+
+    except sr.WaitTimeoutError:
+        print("No voice detected.")
+        return None
+
+    except sr.UnknownValueError:
+        print("Could not understand your voice.")
+        return None
+
+    except sr.RequestError:
+        speak("Internet connection problem.")
+        return None
+
+    except Exception as error:
+        print("Microphone error:", error)
+        return None
+
+
+# ==============================
+# AI BRAIN
+# ==============================
+
+def ask_payal(question):
+
+    response = ollama.chat(
+        model=MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": """
+                You are PAYAL, Sanjay's personal AI assistant.
+
+                Speak in natural Hindi or simple Hinglish.
+                Use Devanagari Hindi whenever possible.
+                Speak like a friendly Indian female assistant.
+                Keep answers short, clear and helpful.
+                """
+            },
+            {
+                "role": "user",
+                "content": question
+            }
+        ]
+    )
+
+    return response["message"]["content"]
+
+
+# ==============================
+# MAIN PROGRAM
+# ==============================
+
+def main():
+
+    speak("नमस्ते संजय! मैं पायल हूँ। मैं आपकी कैसे मदद कर सकती हूँ?")
+
+    while True:
+
+        query = listen()
+
+        if not query:
+            continue
+
+        if "stop payal" in query.lower() or "exit payal" in query.lower():
+
+            speak("अलविदा संजय! फिर मिलेंगे।")
+            break
+
+        try:
+            answer = ask_payal(query)
+            speak(answer)
+
+        except Exception as error:
+            print("AI Error:", error)
+            speak("माफ कीजिए, अभी मुझे जवाब देने में समस्या हो रही है।")
+
+
+if __name__ == "__main__":
+    main()
